@@ -92,6 +92,7 @@ Package-managed gateways use either built-in defaults or a package-seeded TOML f
 | Debian/Ubuntu | `$XDG_CONFIG_HOME/openshell/gateway.toml`, usually `~/.config/openshell/gateway.toml` for the systemd user service. |
 | Fedora/RHEL RPM | `$XDG_CONFIG_HOME/openshell/gateway.toml`, usually `~/.config/openshell/gateway.toml`; the systemd user service seeds this file from the packaged template on first start. |
 | snap | New installations use `$SNAP_USER_COMMON/.config/openshell/gateway.toml`, usually `~/snap/openshell/common/.config/openshell/gateway.toml`. Upgraded legacy installations retain `$SNAP_COMMON/gateway.toml`, usually `/var/snap/openshell/common/gateway.toml`. |
+| NixOS | `/etc/openshell/gateway.toml`, generated from `services.openshell.settings`. The `services.openshell` module also sets `[openshell.gateway].driver_dir` and the Docker and Podman `sandbox_runtime_path` values unless overridden in `settings`. Client mTLS material lives under `$XDG_CONFIG_HOME/openshell/gateways/openshell/mtls`, and gateway state lives under `$XDG_STATE_HOME/openshell`. |
 
 The Fedora/RHEL RPM template leaves `[openshell.gateway].bind_address` unset. The gateway therefore uses its built-in `127.0.0.1:17670` primary listener. Host-networked Podman supervisors use that same loopback endpoint, so the primary listener does not need a wildcard address. Set `bind_address` explicitly only when clients must reach the primary multiplexed API through another interface.
 

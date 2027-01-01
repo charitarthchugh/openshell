@@ -32,6 +32,13 @@
       inputs.nixpkgs-lib.follows = "nixpkgs";
     };
 
+    # The Docker and Podman compute drivers live in ai-openshell/desktop.
+    # Pin the source tree without evaluating its development flake.
+    desktop = {
+      url = "github:ai-openshell/desktop/c56a2d2e4de62136d64264a2d6cf8e2041525326";
+      flake = false;
+    };
+
   };
 
   outputs =
@@ -43,6 +50,7 @@
       nixpkgs-test-guest,
       treefmt-nix,
       rust-overlay,
+      desktop,
       ...
     }:
     let
@@ -51,6 +59,19 @@
       tmachineModule = import ./tests/tmachine/flake-module.nix {
         tmachineFor = system: self.lib.${system}.tmachine;
       };
+      # A source tree has no release tag, so expose a deterministic snapshot
+      # version. Release artifacts still stamp the release tag at build time.
+      version =
+        let
+          rev =
+            if self ? shortRev then
+              self.shortRev
+            else if self ? dirtyShortRev then
+              self.dirtyShortRev
+            else
+              "unknown";
+        in
+        "0.0.0-unstable-${rev}";
       systems = [
         "x86_64-linux"
         "aarch64-linux"
@@ -64,6 +85,14 @@
         perSystem
         // {
           flakeModules.tmachine = tmachineModule;
+          nixosModules =
+            let
+              module = import ./nix/nixos-module.nix { inherit self; };
+            in
+            {
+              default = module;
+              openshell = module;
+            };
           lib = perSystem.lib // {
             # Exclude large delivery archives, intermediate builder disks and
             # inputs cheaply rebuilt from pinned registry images and k3s releases.
@@ -173,6 +202,34 @@
           firmwarePkgs = tmachineRuntimePkgs;
         };
         artifacts = pkgs.callPackage ./tests/tmachine/artifacts.nix { inherit rustToolchain toolchains; };
+        openshellPackages = import ./nix/packages.nix {
+          inherit
+            pkgs
+            rustToolchain
+            version
+            ;
+          desktopSrc = if builtins.isAttrs desktop then desktop.outPath else desktop;
+          sandboxToolchain =
+            if pkgs.stdenv.hostPlatform.isLinux then
+              mkToolchain {
+                pkgs =
+                  if pkgs.stdenv.hostPlatform.isAarch64 then
+                    pkgs.pkgsCross.aarch64-multiplatform-musl
+                  else
+                    pkgs.pkgsCross.musl64;
+                # The sandbox needs the static AWS-LC libraries, not the Z3
+                # solver the gateway and prover cross toolchains link.
+                buildInputs = { pkgs, stdenv }: [
+                  (pkgs.callPackage ./nix/pkgs/aws-lc.nix { inherit stdenv; })
+                ];
+              }
+            else
+              null;
+        };
+        app = binary: {
+          type = "app";
+          program = "${openshellPackages.${binary}}/bin/${binary}";
+        };
         checkProtobufCompatibility = pkgs.writeShellApplication {
           name = "check-protobuf-compatibility";
           runtimeInputs = [
@@ -186,6 +243,10 @@
       in
       {
         apps = {
+          default = app "openshell";
+          openshell = app "openshell";
+          openshell-gateway = app "openshell-gateway";
+          openshell-prover = app "openshell-prover";
           check-protobuf-compatibility = {
             type = "app";
             program = "${checkProtobufCompatibility}/bin/check-protobuf-compatibility";
@@ -219,6 +280,10 @@
         };
 
         packages = {
+          default = openshellPackages.openshell;
+          openshell = openshellPackages.openshell;
+          openshell-gateway = openshellPackages.openshell-gateway;
+          openshell-prover = openshellPackages.openshell-prover;
           # Expose app derivations so CI can prepare them before executing once.
           check-protobuf-compatibility = checkProtobufCompatibility;
           build-artifacts-test-archives = artifacts.testArchives;
@@ -235,6 +300,10 @@
           # The runner without the VM tools `run` and `build` need, for
           # `matrix`, which only reads the matrix file.
           openshell-test-matrix = testMachines.testRunnerUnwrapped;
+        }
+        // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+          openshell-sandbox = openshellPackages.openshell-sandbox;
+          openshell-drivers = openshellPackages.openshell-drivers;
         };
 
         # Each tmachine environment's boot files, which tmachine builds on

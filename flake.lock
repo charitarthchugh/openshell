@@ -1,5 +1,22 @@
 {
   "nodes": {
+    "desktop": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1798608407,
+        "narHash": "sha256-pRPqkd2G21etOanedeWk0xOyfe3rgVVdsDTx6zluqQY=",
+        "owner": "ai-openshell",
+        "repo": "desktop",
+        "rev": "c56a2d2e4de62136d64264a2d6cf8e2041525326",
+        "type": "github"
+      },
+      "original": {
+        "owner": "ai-openshell",
+        "repo": "desktop",
+        "rev": "c56a2d2e4de62136d64264a2d6cf8e2041525326",
+        "type": "github"
+      }
+    },
     "flake-parts": {
       "inputs": {
         "nixpkgs-lib": [
@@ -72,6 +89,7 @@
     },
     "root": {
       "inputs": {
+        "desktop": "desktop",
         "flake-parts": "flake-parts",
         "flake-utils": "flake-utils",
         "nixpkgs": "nixpkgs",

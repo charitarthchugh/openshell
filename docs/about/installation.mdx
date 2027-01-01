@@ -246,6 +246,50 @@ systemctl --user enable --now snap.openshell.user-gateway.service
 
 For an installation upgraded from a legacy system gateway, use `sudo systemctl reset-failed snap.openshell.system-gateway.service` and `sudo snap restart openshell.system-gateway` instead.
 
+## Nix
+
+The repository flake builds the CLI, gateway, and policy prover from source. Install the components you need directly:
+
+```shell
+nix profile add github:ai-openshell/openshell#openshell
+nix profile add github:ai-openshell/openshell#openshell-prover
+nix profile add github:ai-openshell/openshell#openshell-gateway
+```
+
+The flake exposes `openshell` for the CLI, `openshell-gateway` for the gateway, and `openshell-prover` for the standalone prover. On Linux it also exposes `openshell-drivers`, which builds the Docker and Podman compute drivers, and `openshell-sandbox`, the static sandbox runtime those drivers copy into workload containers. Snapshot builds default the supervisor image to the rolling development tag; set `OPENSHELL_SUPERVISOR_IMAGE` to pin a release image. Docker and Podman use the Nix-built `openshell-sandbox` through `sandbox_runtime_path`; `OPENSHELL_SANDBOX_RUNTIME_IMAGE` applies to the Kubernetes driver.
+
+### NixOS
+
+Import `nixosModules.default` and enable the components you need. You can enable only the CLI, only the gateway, or both:
+
+```nix
+{
+  inputs.openshell.url = "github:ai-openshell/openshell";
+
+  outputs = { self, nixpkgs, openshell, ... }: {
+    nixosConfigurations.host = nixpkgs.lib.nixosSystem {
+      system = "x86_64-linux";
+      modules = [
+        openshell.nixosModules.default
+        {
+          programs.openshell.enable = true;
+          services.openshell = {
+            enable = true;
+            user = "alice";
+            group = "users";
+            extraGroups = [ "docker" ];
+          };
+        }
+      ];
+    };
+  };
+}
+```
+
+`programs.openshell.enable` installs the CLI and policy prover; set `programs.openshell.withProver = false` to install only the CLI. The module creates an `openshell` system user by default. Set `services.openshell.user` to your login user so the generated client certificate is written under that user's `~/.config/openshell/gateways/openshell/mtls` and `openshell status` works without manual registration. The service writes `/etc/openshell/gateway.toml` from `services.openshell.settings`, generates PKI under `$XDG_STATE_HOME/openshell/tls`, runs `openshell-gateway config preflight` before start, and publishes the active local gateway under `/etc/openshell`.
+
+By default, the gateway service installs `openshell-drivers` and `openshell-sandbox`, sets `[openshell.gateway].driver_dir`, and sets `sandbox_runtime_path` for the Docker and Podman driver tables. The gateway auto-detects a running Podman or Docker socket. To use a rootless Podman socket, run the gateway as the user that owns the socket, enable that user's socket with `systemctl --user enable --now podman.socket`, and enable lingering for that user, for example `loginctl enable-linger <user>` or `users.users.<user>.linger = true`, so the socket is available when the system service starts at boot. Set `services.openshell.drivers = null` and `services.openshell.sandboxPackage = null` to manage drivers or a Kubernetes-only gateway yourself. The gateway binary includes the Kubernetes driver; the Docker and Podman drivers are built from the pinned [ai-openshell/desktop](https://github.com/ai-openshell/desktop) source in `flake.lock`. The VM driver is not included.
+
 ## Kubernetes
 
 Deploy the gateway to a cluster with the OpenShell Helm chart. See [Kubernetes Setup](/kubernetes/setup).
